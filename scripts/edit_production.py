@@ -90,10 +90,10 @@ def process():
 
     import asyncio
     import edge_tts
-    voicces = [
+    voices = [
         ('en-IN-NeerjaNeural', os.environ.get('VOICE_EN', '').strip()),
-        ('hi-In-SwaraNeural', os.environ.get('VOICE_HI', '').strip())),
-        ('kn-In-SapnaNeural', os.environ.get('VOICE_KN', '').strip())),
+        ('hi-IN-SwaraNeural', os.environ.get('VOICE_HI', '').strip()),
+        ('kn-IN-SapnaNeural', os.environ.get('VOICE_KN', '').strip()),
     ]
     voice_files = []
     primary_srt = ''

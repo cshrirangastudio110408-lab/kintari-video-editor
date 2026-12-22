@@ -137,10 +137,10 @@ def process():
     for i, img in enumerate(scene_files):
         out = 'work/clip_%d.mp4' % (i + 1)
         if i in wan_files:
-            run('ffmpeg -y -i "%s" -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=25" -an -c:v libx264 -preset medium -crf 23 -pix_fmt yuv420p -t %s "%s"' % (wan_files[i], clip_dur, out))
+            run('ffmpeg -y -i "%s" -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=25" -an -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -t %s "%s"' % (wan_files[i], clip_dur, out))
         else:
             frames = int(clip_dur * 25)
-            run('ffmpeg -y -loop 1 -i "%s" -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z=min(zoom+0.0015\\,1.2):x=iw/2-(iw/zoom/2):y=ih/2-(ih/zoom/2):d=%d:s=1080x1920:fps=25" -t %s -c:v libx264 -preset medium -crf 23 -pix_fmt yuv420p -an "%s"' % (img, frames, clip_dur, out))
+            run('ffmpeg -y -loop 1 -i "%s" -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z=min(zoom+0.0015\\,1.2):x=iw/2-(iw/zoom/2):y=ih/2-(ih/zoom/2):d=%d:s=1080x1920:fps=25" -t %s -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -an "%s"' % (img, frames, clip_dur, out))
         print('clip', i + 1, 'rendered')
 
     with open('work/list.txt', 'w') as f:
@@ -163,7 +163,7 @@ def process():
     else:
         run('ffmpeg -y -i %s -af "apad" -t %s -c:a pcm_s16le work/final_audio.wav' % (primary_voice, target))
 
-    run('ffmpeg -y -i work/visual.mp4 -i work/final_audio.wav -vf "subtitles=work/subs.srt:force_style=FontName=DejaVu Sans,FontSize=13,OutlineColour=&H80000000,BorderStyle=3" -map 0:v -map 1:a -c:v libx264 -preset medium -crf 23 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest work/final.mp4')
+    run('ffmpeg -y -i work/visual.mp4 -i work/final_audio.wav -vf "subtitles=work/subs.srt:force_style=FontName=DejaVu Sans,FontSize=13,OutlineColour=&H80000000,BorderStyle=3" -map 0:v -map 1:a -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest -movflags +faststart work/final.mp4')
 
     if not os.path.exists('work/final.mp4') or os.path.getsize('work/final.mp4') < 500000:
         raise RuntimeError('final video missing or too small')

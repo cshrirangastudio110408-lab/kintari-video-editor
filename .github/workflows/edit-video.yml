@@ -99,7 +99,8 @@ jobs:
         if: always() && inputs.callback_url != ''
         env:
           CALLBACK: ${{ inputs.callback_url }}
-          VIDEO_URL: ${{ steps.release.outputs.url }} lo
+          VIDEO_URL: ${{ steps.release.outputs.url }} 
+          
           JOB_STATUS: ${{ job.status }}
         run: |
           jq -n \

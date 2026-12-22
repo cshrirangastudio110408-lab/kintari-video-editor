@@ -1,0 +1,114 @@
+
+name: Kintari FFmpeg Video Editor
+
+on:
+  workflow_dispatch:
+    inputs:
+      script_name:
+        description: Test name
+        required: true
+        default: kintari-test
+      scene_urls:
+        description: JSON array of scene URLs
+        required: false
+        default: '[]'
+      voiceover_url:
+        description: Voiceover URL
+        required: false
+        default: ''
+      music_url:
+        description: Background music URL
+        required: false
+        default: ''
+      subtitles_srt:
+        description: Subtitle text in SRT format
+        required: false
+        default: ''
+      callback_url:
+        description: Activepieces callback URL
+        required: false
+        default: ''
+      test_mode:
+        description: Test mode
+        required: true
+        default: 'true'
+
+permissions:
+  contents: write
+
+jobs:
+  edit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check test mode
+        run: |
+          if [ "${{ inputs.test_mode }}" != "true" ]; then
+            echo "Production rendering disabled pending private Drive delivery."
+            exit 1
+          fi
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+
+      - name: Generate test scenes
+        run: |
+          mkdir -p work
+          ffmpeg -f lavfi -i "testsrc2=size=720x1280:rate=24:duration=3" \
+            -pix_fmt yuv420p -y work/scene1.mp4
+          ffmpeg -f lavfi -i "testsrc2=size=720x1280:rate=24:duration=3" \
+            -pix_fmt yuv420p -y work/scene2.mp4
+          ffmpeg -f lavfi -i "sine=frequency=440:duration=6" \
+            -y work/voice.mp3
+
+      - name: Combine scenes
+        run: |
+          printf "file '%s/work/scene1.mp4'\nfile '%s/work/scene2.mp4'\n" "$PWD" "$PWD" > work/list.txt
+          ffmpeg -f concat -safe 0 -i work/list.txt \
+            -c copy -y work/video.mp4
+
+      - name: Add test voiceover
+        run: |
+          ffmpeg -i work/video.mp4 -i work/voice.mp3 \
+            -map 0:v -map 1:a -c:v copy -c:a aac \
+            -shortest -y work/final_kintari-test.mp4
+
+      - name: Create test subtitles
+        run: |
+          printf '1\n00:00:00,000 --> 00:00:03,000\nKintari test scene 1\n\n2\n00:00:03,000 --> 00:00:06,000\nKintari test scene 2\n' > work/subtitles.srt
+          ffmpeg -i work/final_kintari-test.mp4 \
+            -vf "subtitles=work/subtitles.srt" \
+            -c:a copy -y work/output.mp4
+
+      - name: Upload test result
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="kintari-test-${GITHUB_RUN_ID}"
+          gh release create "$TAG" work/output.mp4 \
+            --title "Kintari test render" \
+            --notes "Synthetic test video only." \
+            --repo "$GITHUB_REPOSITORY"
+          echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/output.mp4" >> "$GITHUB_OUTPUT"
+
+      - name: Send callback
+        if: always() && inputs.callback_url != ''
+        env:
+          CALLBACK: ${{ inputs.callback_url }}
+          VIDEO_URL: ${{ steps.release.outputs.url }} lo
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          jq -n \
+            --arg status "$JOB_STATUS" \
+            --arg script "${{ inputs.script_name }}" \
+            --arg video_url "$VIDEO_URL" \
+            --arg run "$GITHUB_RUN_ID" \
+            '{status:$status,script:$script,video_url:$video_url,run:$run}' \
+            > payload.json
+          curl -sS --max-time 30 -X POST "$CALLBACK" \
+            -H 'Content-Type: application/json' \
+            --data-binary @payload.json

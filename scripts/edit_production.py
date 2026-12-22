@@ -46,26 +46,54 @@ def process():
         raise RuntimeError('no scene image URLs provided')
 
     scene_files = []
+    last_image_at = 0.0
+    import time
     for i, u in enumerate(scene_urls):
         if not u:
             continue
-        r = requests.get(u, timeout=180)
-        r.raise_for_status()
-        if len(r.content) < 1000:
-            raise RuntimeError('scene image too small or invalid: ' + str(u))
+        content = None
+        for attempt in range(6):
+            gap = 46.0 - (time.time() - last_image_at)
+            if gap > 0:
+                print('pacing: waiting %.0fs before next free image request' % gap)
+                time.sleep(gap)
+            try:
+                r = requests.get(u, timeout=180)
+                if r.status_code in (402, 429, 503):
+                    try:
+                        retry_after = float(r.headers.get('Retry-After') or 45)
+                    except ValueError:
+                        retry_after = 45.0
+                    retry_after = max(retry_after, 45.0 if r.status_code == 402 else 10.0)
+                    print('image %d got HTTP %d, retrying in %.0fs' % (i + 1, r.status_code, retry_after))
+                    last_image_at = time.time()
+                    time.sleep(retry_after)
+                    continue
+                r.raise_for_status()
+                if len(r.content) < 10000:
+                    raise RuntimeError('scene image too small or invalid: ' + str(u))
+                content = r.content
+                break
+            except requests.RequestException as e:
+                print('image %d attempt %d failed: %s' % (i + 1, attempt + 1, str(e)[:200]))
+                last_image_at = time.time()
+                time.sleep(15.0)
+        if content is None:
+            raise RuntimeError('could not download scene image after retries: ' + str(u))
         p = 'work/scene_%d.png' % (i + 1)
-        open(p, 'wb').write(r.content)
+        open(p, 'wb').write(content)
         scene_files.append(p)
-        print('downloaded', p, len(r.content), 'bytes')
+        last_image_at = time.time()
+        print('downloaded', p, len(content), 'bytes')
     if not scene_files:
         raise RuntimeError('no scene images downloaded')
 
     import asyncio
     import edge_tts
-    voices = [
+    voicces = [
         ('en-IN-NeerjaNeural', os.environ.get('VOICE_EN', '').strip()),
-        ('hi-IN-SwaraNeural', os.environ.get('VOICE_HI', '').strip()),
-        ('kn-IN-SapnaNeural', os.environ.get('VOICE_KN', '').strip()),
+        ('hi-In-SwaraNeural', os.environ.get('VOICE_HI', '').strip())),
+        ('kn-In-SapnaNeural', os.environ.get('VOICE_KN', '').strip())),
     ]
     voice_files = []
     primary_srt = ''

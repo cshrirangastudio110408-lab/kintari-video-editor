@@ -1,115 +1,94 @@
-
 name: Kintari FFmpeg Video Editor
 
 on:
   workflow_dispatch:
     inputs:
-      script_name:
-        description: Test name
+      production_id:
+        description: Kintari production ID
         required: true
         default: kintari-test
       scene_urls:
-        description: JSON array of scene URLs
+        description: JSON array of scene image URLs in order
         required: false
         default: '[]'
-      voiceover_url:
-        description: Voiceover URL
+      wan_prompts:
+        description: JSON array of optional WAN video motion prompts
+        required: false
+        default: '[]'
+      voiceover_en:
+        description: English voiceover text
         required: false
         default: ''
-      music_url:
-        description: Background music URL
+      voiceover_hi:
+        description: Hindi voiceover text
+        required: false
+        default: ''
+      voiceover_kn:
+        description: Kannada voiceover text
         required: false
         default: ''
       subtitles_srt:
-        description: Subtitle text in SRT format
+        description: SRT subtitle text
         required: false
         default: ''
-      callback_url:
-        description: Activepieces callback URL
+      music_url:
+        description: Licensed background music URL (optional)
+        required: false
+        default: ''
+      upload_url:
+        description: Google Drive resumable upload URL (production mode)
         required: false
         default: ''
       test_mode:
-        description: Test mode
+        description: Test mode (synthetic media only, no Drive upload, no callback)
         required: true
-        default: 'true'
+        default: 'false'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   edit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-
+    timeout-minutes: 30
     steps:
-      - name: Check test mode
-        run: |
-          if [ "${{ inputs.test_mode }}" != "true" ]; then
-            echo "Production rendering disabled pending private Drive delivery."
-            exit 1
-          fi
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-      - name: Install FFmpeg
+      - name: Install FFmpeg and Python tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
-
-      - name: Generate test scenes
-        run: |
-          mkdir -p work
-          ffmpeg -f lavfi -i "testsrc2=size=720x1280:rate=24:duration=3" \
-            -pix_fmt yuv420p -y work/scene1.mp4
-          ffmpeg -f lavfi -i "testsrc2=size=720x1280:rate=24:duration=3" \
-            -pix_fmt yuv420p -y work/scene2.mp4
-          ffmpeg -f lavfi -i "sine=frequency=440:duration=6" \
-            -y work/voice.mp3
-
-      - name: Combine scenes
-        run: |
-          printf "file '%s/work/scene1.mp4'\nfile '%s/work/scene2.mp4'\n" "$PWD" "$PWD" > work/list.txt
-          ffmpeg -f concat -safe 0 -i work/list.txt \
-            -c copy -y work/video.mp4
-
-      - name: Add test voiceover
-        run: |
-          ffmpeg -i work/video.mp4 -i work/voice.mp3 \
-            -map 0:v -map 1:a -c:v copy -c:a aac \
-            -shortest -y work/final_kintari-test.mp4
-
-      - name: Create test subtitles
-        run: |
-          printf '1\n00:00:00,000 --> 00:00:03,000\nKintari test scene 1\n\n2\n00:00:03,000 --> 00:00:06,000\nKintari test scene 2\n' > work/subtitles.srt
-          ffmpeg -i work/final_kintari-test.mp4 \
-            -vf "subtitles=work/subtitles.srt" \
-            -c:a copy -y work/output.mp4
-
-      - name: Upload test result
-        id: release
+          sudo apt-get install -y -qq ffmpeg
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet edge-tts requests
+          if [ -n "$HF_TOKEN" ]; then python -m pip install --quiet gradio_client; fi
+          python -m py_compile scripts/edit_production.py
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="kintari-test-${GITHUB_RUN_ID}"
-          gh release create "$TAG" work/output.mp4 \
-            --title "Kintari test render" \
-            --notes "Synthetic test video only." \
-            --repo "$GITHUB_REPOSITORY"
-          echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/output.mp4" >> "$GITHUB_OUTPUT"
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
 
-      - name: Send callback
-        if: always() && inputs.callback_url != ''
+      - name: Run editor in TEST mode
+        if: ${{ inputs.test_mode == 'true' }}
+        run: python scripts/edit_production.py
         env:
-          CALLBACK: ${{ inputs.callback_url }}
-          VIDEO_URL: ${{ steps.release.outputs.url }} 
-          
-          JOB_STATUS: ${{ job.status }}
-        run: |
-          jq -n \
-            --arg status "$JOB_STATUS" \
-            --arg script "${{ inputs.script_name }}" \
-            --arg video_url "$VIDEO_URL" \
-            --arg run "$GITHUB_RUN_ID" \
-            '{status:$status,script:$script,video_url:$video_url,run:$run}' \
-            > payload.json
-          curl -sS --max-time 30 -X POST "$CALLBACK" \
-            -H 'Content-Type: application/json' \
-            --data-binary @payload.json
+          TEST_MODE: 'true'
+
+      - name: Run editor in PRODUCTION mode
+        if: ${{ inputs.test_mode != 'true' }}
+        run: python scripts/edit_production.py
+        env:
+          TEST_MODE: 'false'
+          PRODUCTION_ID: ${{ inputs.production_id }}
+          SCENE_URLS: ${{ inputs.scene_urls }}
+          WAN_PROMPTS: ${{ inputs.wan_prompts }}
+          VOICE_EN: ${{ inputs.voiceover_en }}
+          VOICE_HI: ${{ inputs.voiceover_hi }}
+          VOICE_KN: ${{ inputs.voiceover_kn }}
+          SUBTITLES_SRT: ${{ inputs.subtitles_srt }}
+          MUSIC_URL: ${{ inputs.music_url }}
+          UPLOAD_URL: ${{ inputs.upload_url }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          WAN_SPACE: OpenKing/wan2-video-generation
+          CALLBACK_URL: ${{ secrets.KINTARI_CALLBACK_URL }}
+          CALLBACK_SECRET: ${{ secrets.KINTARI_CALLBACK_SECRET }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
